@@ -105,11 +105,14 @@ export function resolveBookmarkBrand(item: Pick<BookmarkItem, "url" | "iconSlug"
 export function getFaviconUrl(rawUrl: string): string | null {
   const domain = extractDomain(rawUrl);
   if (!domain || !domain.includes(".")) return null;
-  const isLocalDev =
+  const isLocalOrExtension =
     typeof window !== "undefined" &&
     (window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1");
-  if (isLocalDev) {
+      window.location.hostname === "127.0.0.1" ||
+      window.location.protocol === "chrome-extension:" ||
+      window.location.protocol === "moz-extension:" ||
+      window.location.protocol === "safari-web-extension:");
+  if (isLocalOrExtension) {
     return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
   }
   return `/api/icon?domain=${encodeURIComponent(domain)}`;

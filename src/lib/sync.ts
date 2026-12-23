@@ -57,6 +57,12 @@ export type SyncStatus =
 
 export const SYNC_META_STORAGE_KEY = "safari-homepage-sync-meta-v2";
 export const BG_CONFIG_STORAGE_KEY = "safari-homepage-bg-config-v2";
+export const EXT_AUTH_STORAGE_KEY = "safari-homepage-ext-auth-v2";
+
+export interface ExtensionAuthConfig {
+  origin: string;
+  token: string;
+}
 
 export const DEFAULT_BG_CONFIG: SyncedBgConfig = {
   surfaceStyle: "solid",
@@ -70,14 +76,106 @@ export const DEFAULT_BG_CONFIG: SyncedBgConfig = {
   glassRefraction: false,
 };
 
+/** Returns true when running as a local browser extension (Edge / Chrome / Firefox MV3) */
+export function isExtensionContext(): boolean {
+  if (typeof window === "undefined") return false;
+  const proto = window.location.protocol;
+  return (
+    proto === "chrome-extension:" ||
+    proto === "moz-extension:" ||
+    proto === "safari-web-extension:"
+  );
+}
+
+export function normalizeServerOrigin(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const withProto = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProto);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    return parsed.origin;
+  } catch {
+    return "";
+  }
+}
+
+export function loadExtensionAuth(): ExtensionAuthConfig | null {
+  try {
+    const raw = localStorage.getItem(EXT_AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const origin =
+      typeof parsed?.origin === "string"
+        ? normalizeServerOrigin(parsed.origin)
+        : "";
+    const token = typeof parsed?.token === "string" ? parsed.token.trim() : "";
+    if (!origin && !token) return null;
+    return { origin, token };
+  } catch {
+    return null;
+  }
+}
+
+export function saveExtensionAuth(cfg: ExtensionAuthConfig): void {
+  try {
+    localStorage.setItem(EXT_AUTH_STORAGE_KEY, JSON.stringify(cfg));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearExtensionToken(keepOrigin = true): void {
+  try {
+    if (keepOrigin) {
+      const prev = loadExtensionAuth();
+      if (prev?.origin) {
+        saveExtensionAuth({ origin: prev.origin, token: "" });
+        return;
+      }
+    }
+    localStorage.removeItem(EXT_AUTH_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 /**
- * Returns true when running against the deployed Cloudflare Worker origin
- * (disabled on localhost / 127.0.0.1 Vite preview so local dev has zero 404 noise).
+ * Returns true when cloud sync is active:
+ * - On deployed Cloudflare Worker origin (Cookie auth)
+ * - Or inside Edge/Chrome Extension once paired with a server origin + Bearer token
  */
 export function isCloudOrigin(): boolean {
   if (typeof window === "undefined") return false;
+  if (isExtensionContext()) {
+    const auth = loadExtensionAuth();
+    return Boolean(auth?.origin && auth?.token);
+  }
   const host = window.location.hostname;
   return host !== "localhost" && host !== "127.0.0.1" && host !== "";
+}
+
+async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (isExtensionContext()) {
+    const auth = loadExtensionAuth();
+    if (!auth?.origin || !auth?.token) {
+      throw new Error("扩展尚未连接到云端服务器");
+    }
+    headers.set("Authorization", `Bearer ${auth.token}`);
+    return fetch(`${auth.origin}${path}`, {
+      ...init,
+      headers,
+      credentials: "omit",
+    });
+  }
+  return fetch(path, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
 }
 
 export function loadBgConfig(): SyncedBgConfig {
@@ -269,15 +367,17 @@ export async function fetchCloudState(etag: string | null): Promise<
   const headers: Record<string, string> = {};
   if (etag) headers["If-None-Match"] = etag;
 
-  const res = await fetch("/api/state", {
+  const res = await apiFetch("/api/state", {
     method: "GET",
     headers,
-    credentials: "include",
     cache: "no-store",
   });
 
   if (res.status === 304) return { kind: "not_modified" };
-  if (res.status === 401) return { kind: "unauthorized" };
+  if (res.status === 401) {
+    if (isExtensionContext()) clearExtensionToken(true);
+    return { kind: "unauthorized" };
+  }
   if (!res.ok) throw new Error(`GET /api/state failed (${res.status})`);
 
   const data = await res.json();
@@ -299,9 +399,8 @@ export async function pushCloudState(
   | { kind: "conflict"; version: number; payload: unknown }
   | { kind: "unauthorized" }
 > {
-  const res = await fetch("/api/state", {
+  const res = await apiFetch("/api/state", {
     method: "PUT",
-    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       baseVersion: baseVersion > 0 ? baseVersion : undefined,
@@ -309,7 +408,10 @@ export async function pushCloudState(
     }),
   });
 
-  if (res.status === 401) return { kind: "unauthorized" };
+  if (res.status === 401) {
+    if (isExtensionContext()) clearExtensionToken(true);
+    return { kind: "unauthorized" };
+  }
   const data = await res.json().catch(() => ({}));
 
   if (res.status === 409) {
@@ -332,9 +434,8 @@ export async function fetchDevices(): Promise<{
   devices: AuthorizedDevice[];
   currentDeviceId: string;
 }> {
-  const res = await fetch("/api/devices", {
+  const res = await apiFetch("/api/devices", {
     method: "GET",
-    credentials: "include",
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`GET /api/devices failed (${res.status})`);
@@ -345,9 +446,8 @@ export async function createPairCode(
   deviceName: string,
   clientType: AuthorizedDevice["clientType"]
 ): Promise<PairCodeResult> {
-  const res = await fetch("/api/devices/pair-code", {
+  const res = await apiFetch("/api/devices/pair-code", {
     method: "POST",
-    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ deviceName, clientType }),
   });
@@ -357,9 +457,8 @@ export async function createPairCode(
 }
 
 export async function renameDevice(id: string, name: string): Promise<void> {
-  const res = await fetch(`/api/devices/${encodeURIComponent(id)}`, {
+  const res = await apiFetch(`/api/devices/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
   });
@@ -368,16 +467,91 @@ export async function renameDevice(id: string, name: string): Promise<void> {
 
 export async function revokeDevice(id: string, force = false): Promise<void> {
   const suffix = force ? "?force=1" : "";
-  const res = await fetch(`/api/devices/${encodeURIComponent(id)}${suffix}`, {
+  const res = await apiFetch(`/api/devices/${encodeURIComponent(id)}${suffix}`, {
     method: "DELETE",
-    credentials: "include",
   });
   if (!res.ok) throw new Error("吊销设备失败");
 }
 
 export async function logoutCurrentDevice(revoke = false): Promise<void> {
-  await fetch(`/api/auth/logout${revoke ? "?revoke=1" : ""}`, {
+  try {
+    await apiFetch(`/api/auth/logout${revoke ? "?revoke=1" : ""}`, {
+      method: "POST",
+    });
+  } catch {
+    // ignore network errors on logout
+  } finally {
+    if (isExtensionContext()) {
+      clearExtensionToken(true);
+    }
+  }
+}
+
+export function extractPairingCodeInput(raw: string): string {
+  const s = String(raw || "").trim();
+  const m = s.match(/[?&]code=([A-Za-z0-9-]+)/i);
+  const target = m ? m[1] : s;
+  const clean = target.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  return clean.length > 4 ? `${clean.slice(0, 4)}-${clean.slice(4)}` : clean;
+}
+
+export async function pairExtensionWithCode(
+  rawOrigin: string,
+  rawCode: string,
+  deviceName: string
+): Promise<{ device: AuthorizedDevice; token: string }> {
+  const origin = normalizeServerOrigin(rawOrigin);
+  if (!origin) throw new Error("请输入有效的服务器地址（如 https://home.example.com）");
+  const code = extractPairingCodeInput(rawCode);
+  if (code.replace(/-/g, "").length !== 8) {
+    throw new Error("请输入完整的 8 位配对码");
+  }
+
+  const res = await fetch(`${origin}/api/auth/pair`, {
     method: "POST",
-    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    credentials: "omit",
+    body: JSON.stringify({
+      code,
+      deviceName: deviceName.trim() || "Windows Edge",
+      clientType: "edge-ext",
+      mode: "token",
+    }),
   });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) {
+    throw new Error(data.error || "配对失败，请确认配对码未过期");
+  }
+  saveExtensionAuth({ origin, token: data.token });
+  saveSyncMeta(0, null);
+  return { device: data.device, token: data.token };
+}
+
+export async function bootstrapExtensionWithAdmin(
+  rawOrigin: string,
+  adminSecret: string,
+  deviceName: string
+): Promise<{ device: AuthorizedDevice; token: string }> {
+  const origin = normalizeServerOrigin(rawOrigin);
+  if (!origin) throw new Error("请输入有效的服务器地址（如 https://home.example.com）");
+  if (!adminSecret.trim()) throw new Error("请输入主恢复密钥");
+
+  const res = await fetch(`${origin}/api/auth/bootstrap`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "omit",
+    body: JSON.stringify({
+      adminSecret: adminSecret.trim(),
+      deviceName: deviceName.trim() || "Windows Edge",
+      clientType: "edge-ext",
+      mode: "token",
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) {
+    throw new Error(data.error || "主密钥验证失败");
+  }
+  saveExtensionAuth({ origin, token: data.token });
+  saveSyncMeta(0, null);
+  return { device: data.device, token: data.token };
 }

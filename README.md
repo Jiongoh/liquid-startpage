@@ -107,6 +107,16 @@ openssl rand -hex 32
 
 ---
 
+## Windows Edge / Chrome 本地新标签页扩展（0ms 秒开）
+
+本仓库内置 Manifest V3 新标签页扩展构建脚本，无需架设任何第三方中转，按 `Ctrl + T` 纯本地 0ms 瞬开并通过 `Bearer Token` 与你的 Cloudflare D1 实时同步：
+
+1. 直接从 [GitHub Releases](https://github.com/Jiongoh/liquid-startpage/releases) 下载最新的 `liquid-startpage-edge-v*.zip` 并解压（或本地运行 `npm run build:edge` 生成 `dist-edge/`）。
+2. 在 Edge 打开 `edge://extensions`（Chrome 为 `chrome://extensions`），开启 **开发人员模式** → 点击 **加载解压缩的扩展**，选中解压后的文件夹。
+3. 新建标签页 → 点击右下角液态玻璃圆形按钮展开工具栏 → 点击云朵图标 → 填入你的线上域名与在 Safari 中生成的 **5 分钟一次性配对码**，即可完成授权并自动拉取云端书签与外观配置。
+
+---
+
 ## iPhone Safari 设为新标签页
 
 iOS Safari 原生不支持直接修改新标签页网址，可通过免费开源扩展实现：

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:edge": "tsc -b && BUILD_TARGET=edge vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit"
   },

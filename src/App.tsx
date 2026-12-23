@@ -54,6 +54,7 @@ import {
   DEFAULT_BG_CONFIG,
   fetchCloudState,
   isCloudOrigin,
+  isExtensionContext,
   loadBgConfig,
   loadSyncMeta,
   normalizeCloudPayload,
@@ -123,7 +124,7 @@ export default function App() {
   // Local-First Cloudflare D1 Sync State
   const initialMeta = loadSyncMeta();
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
-    isCloudOrigin() ? "syncing" : "local"
+    isCloudOrigin() ? "syncing" : isExtensionContext() ? "unauthorized" : "local"
   );
   const [syncVersion, setSyncVersion] = useState<number>(initialMeta.version);
   const syncMetaRef = useRef(initialMeta);
@@ -204,7 +205,10 @@ export default function App() {
 
   const pullFromCloud = useCallback(
     async (forceFresh = false) => {
-      if (!isCloudOrigin()) return;
+      if (!isCloudOrigin()) {
+        setSyncStatus(isExtensionContext() ? "unauthorized" : "local");
+        return;
+      }
       setSyncStatus("syncing");
       try {
         const res = await fetchCloudState(
@@ -406,6 +410,7 @@ export default function App() {
           syncStatus={syncStatus}
           syncVersion={syncVersion}
           onForceSync={() => pullFromCloud(true)}
+          onPaired={() => pullFromCloud(true)}
         />
 
         {/* Apple iOS 26 / macOS Tahoe Morphing Floating Ultra-Clear Liquid Glass Toolbar */}

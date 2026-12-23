@@ -5,7 +5,9 @@ import {
   CloudOff,
   Copy,
   Globe,
+  KeyRound,
   Laptop,
+  Link2,
   LogOut,
   Pencil,
   QrCode,
@@ -27,10 +29,15 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { makeQrSvg } from "@/lib/qr";
 import {
+  bootstrapExtensionWithAdmin,
   createPairCode,
+  extractPairingCodeInput,
   fetchDevices,
   isCloudOrigin,
+  isExtensionContext,
+  loadExtensionAuth,
   logoutCurrentDevice,
+  pairExtensionWithCode,
   renameDevice,
   revokeDevice,
   type AuthorizedDevice,
@@ -44,6 +51,7 @@ interface DevicesDialogProps {
   syncStatus: SyncStatus;
   syncVersion: number;
   onForceSync: () => void;
+  onPaired?: () => void;
 }
 
 const CLIENT_TYPE_LABELS: Record<AuthorizedDevice["clientType"], string> = {
@@ -75,13 +83,26 @@ export function DevicesDialog({
   syncStatus,
   syncVersion,
   onForceSync,
+  onPaired,
 }: DevicesDialogProps) {
-  const cloudEnabled = isCloudOrigin();
+  const isExt = isExtensionContext();
+  const [extConnected, setExtConnected] = useState<boolean>(() => isCloudOrigin());
+  const cloudEnabled = isExt ? extConnected : isCloudOrigin();
   const [devices, setDevices] = useState<AuthorizedDevice[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Pair code generation state
+  // Extension initial pairing form state
+  const [extOrigin, setExtOrigin] = useState<string>(
+    () => loadExtensionAuth()?.origin || ""
+  );
+  const [extMode, setExtMode] = useState<"pair" | "admin">("pair");
+  const [extCode, setExtCode] = useState("");
+  const [extAdminSecret, setExtAdminSecret] = useState("");
+  const [extDeviceName, setExtDeviceName] = useState("Windows Edge");
+  const [extPairing, setExtPairing] = useState(false);
+
+  // Pair code generation state (for enrolling additional browsers)
   const [newName, setNewName] = useState("iPhone Safari");
   const [newClientType, setNewClientType] =
     useState<AuthorizedDevice["clientType"]>("safari-ios");
@@ -94,7 +115,7 @@ export function DevicesDialog({
   const [renameValue, setRenameValue] = useState("");
 
   const loadDeviceList = useCallback(async () => {
-    if (!cloudEnabled) return;
+    if (!isCloudOrigin()) return;
     setLoading(true);
     setError(null);
     try {
@@ -105,18 +126,48 @@ export function DevicesDialog({
     } finally {
       setLoading(false);
     }
-  }, [cloudEnabled]);
+  }, []);
 
   useEffect(() => {
     if (open) {
+      const connected = isCloudOrigin();
+      setExtConnected(connected);
+      setExtOrigin((prev) => prev || loadExtensionAuth()?.origin || "");
       setPairResult(null);
       setCopiedKey(null);
       setRenamingId(null);
-      if (cloudEnabled) {
+      setError(null);
+      if (connected) {
         loadDeviceList();
       }
     }
-  }, [open, cloudEnabled, loadDeviceList]);
+  }, [open, loadDeviceList]);
+
+  const handleExtensionConnect = async (e: FormEvent) => {
+    e.preventDefault();
+    setExtPairing(true);
+    setError(null);
+    try {
+      if (extMode === "pair") {
+        await pairExtensionWithCode(extOrigin, extCode, extDeviceName);
+      } else {
+        await bootstrapExtensionWithAdmin(
+          extOrigin,
+          extAdminSecret,
+          extDeviceName
+        );
+      }
+      setExtCode("");
+      setExtAdminSecret("");
+      setExtConnected(true);
+      onPaired?.();
+      await loadDeviceList();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "连接云端失败");
+    } finally {
+      setExtPairing(false);
+    }
+  };
 
   const handleGeneratePairCode = async (e: FormEvent) => {
     e.preventDefault();
@@ -173,10 +224,17 @@ export function DevicesDialog({
   const handleLogoutCurrent = async () => {
     if (!cloudEnabled) return;
     await logoutCurrentDevice(false);
+    if (isExt) {
+      setExtConnected(false);
+      setDevices([]);
+      onPaired?.();
+      return;
+    }
     window.location.reload();
   };
 
   const qrSvg = pairResult ? makeQrSvg(pairResult.pairUrl) : "";
+  const connectedOrigin = isExt ? loadExtensionAuth()?.origin : "";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -219,12 +277,19 @@ export function DevicesDialog({
                 {syncStatus === "syncing" && "正在与 Cloudflare D1 同步…"}
                 {syncStatus === "local" && "本地开发预览模式（仅保存到本机）"}
                 {syncStatus === "offline" && "离线缓存模式（联网后自动同步）"}
-                {syncStatus === "unauthorized" && "当前浏览器未授权或已失效"}
+                {syncStatus === "unauthorized" &&
+                  (isExt
+                    ? "扩展模式未配对云端（当前仅本地保存）"
+                    : "当前浏览器未授权或已失效")}
               </div>
               <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                 {cloudEnabled
-                  ? "Local-First 架构：本地秒开，修改防抖单次写入"
-                  : "部署到线上 Cloudflare Workers 域名后将自动接管 D1 同步与设备配对"}
+                  ? connectedOrigin
+                    ? `Edge 扩展直连：${connectedOrigin}`
+                    : "Local-First 架构：本地秒开，修改防抖单次写入"
+                  : isExt
+                    ? "输入你的 Cloudflare 域名与配对码即可与 Safari 实时同步"
+                    : "部署到线上 Cloudflare Workers 域名后将自动接管 D1 同步与设备配对"}
               </div>
             </div>
           </div>
@@ -253,6 +318,105 @@ export function DevicesDialog({
 
         <Separator className="bg-zinc-900/10 dark:bg-white/12" />
 
+        {/* Extension Pairing Flow (only when running inside MV3 extension and not yet connected) */}
+        {isExt && !cloudEnabled ? (
+          <form onSubmit={handleExtensionConnect} className="min-w-0 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+              <Link2 className="size-3.5" />
+              <span>连接你的云端起始页（Edge / Chrome 扩展配对）</span>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="ext-origin" className="text-[11px]">
+                你的线上起始页域名
+              </Label>
+              <Input
+                id="ext-origin"
+                type="text"
+                required
+                value={extOrigin}
+                onChange={(e) => setExtOrigin(e.target.value)}
+                placeholder="例如 https://home.example.com"
+                className="h-9 rounded-xl text-xs bg-white/45 dark:bg-white/8 border-zinc-900/12 dark:border-white/14"
+              />
+            </div>
+
+            <Tabs
+              value={extMode}
+              onValueChange={(v) => setExtMode(v as "pair" | "admin")}
+            >
+              <TabsList className="grid w-full grid-cols-2 h-8">
+                <TabsTrigger value="pair" className="text-xs gap-1.5">
+                  <QrCode className="size-3.5" />
+                  <span>5 分钟配对码</span>
+                </TabsTrigger>
+                <TabsTrigger value="admin" className="text-xs gap-1.5">
+                  <KeyRound className="size-3.5" />
+                  <span>主恢复密钥</span>
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+
+            {extMode === "pair" ? (
+              <div className="space-y-1">
+                <Label htmlFor="ext-code" className="text-[11px]">
+                  一次性配对码（在已授权的 Safari 中生成）
+                </Label>
+                <Input
+                  id="ext-code"
+                  type="text"
+                  required
+                  value={extCode}
+                  onChange={(e) => setExtCode(e.target.value)}
+                  onBlur={() => {
+                    if (extCode.trim()) setExtCode(extractPairingCodeInput(extCode));
+                  }}
+                  placeholder="XXXX-XXXX（或直接粘贴完整配对链接）"
+                  className="h-9 rounded-xl font-mono tracking-widest uppercase text-xs bg-white/45 dark:bg-white/8 border-zinc-900/12 dark:border-white/14"
+                />
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor="ext-admin" className="text-[11px]">
+                  主恢复密钥 (ADMIN_SECRET)
+                </Label>
+                <Input
+                  id="ext-admin"
+                  type="password"
+                  required
+                  value={extAdminSecret}
+                  onChange={(e) => setExtAdminSecret(e.target.value)}
+                  placeholder="输入部署时设置的 ADMIN_SECRET"
+                  className="h-9 rounded-xl text-xs bg-white/45 dark:bg-white/8 border-zinc-900/12 dark:border-white/14"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <Label htmlFor="ext-dev-name" className="text-[11px]">
+                当前浏览器备注名
+              </Label>
+              <Input
+                id="ext-dev-name"
+                type="text"
+                maxLength={40}
+                value={extDeviceName}
+                onChange={(e) => setExtDeviceName(e.target.value)}
+                placeholder="例如 Windows Edge"
+                className="h-9 rounded-xl text-xs bg-white/45 dark:bg-white/8 border-zinc-900/12 dark:border-white/14"
+              />
+            </div>
+
+            <Button
+              type="submit"
+              disabled={extPairing}
+              className="w-full h-9 rounded-full bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 text-xs font-medium"
+            >
+              {extPairing ? "正在验证并同步数据…" : "授权并连接云同步"}
+            </Button>
+          </form>
+        ) : (
+        <>
         {/* Authorized Devices List */}
         <div className="min-w-0 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -470,9 +634,11 @@ export function DevicesDialog({
               className="rounded-full text-xs text-zinc-500 hover:text-red-600 gap-1.5"
             >
               <LogOut className="size-3.5" />
-              <span>锁定当前浏览器</span>
+              <span>{isExt ? "断开当前扩展同步" : "锁定当前浏览器"}</span>
             </Button>
           </div>
+        )}
+        </>
         )}
       </DialogContent>
     </Dialog>
