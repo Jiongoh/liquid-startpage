@@ -1,0 +1,21 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+public/
+
+# Local Cloudflare config & secrets
+cloudflare.config.ts
+wrangler.toml
+wrangler.json
+wrangler.jsonc
+.wrangler/
+.dev.vars
+.env
+.env.*
+
+# Editor, OS & local AI tool configs
+.DS_Store
+*.local
+.claude/
+.vscode/
+.idea/

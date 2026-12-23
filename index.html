@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#edf2fb" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <title>Start</title>
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Syne:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var key = "safari-homepage-theme";
+          var stored = localStorage.getItem(key) || "system";
+          var isDark =
+            stored === "dark" ||
+            (stored === "system" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var root = document.documentElement;
+          root.classList.remove("light", "dark");
+          root.classList.add(isDark ? "dark" : "light");
+
+          var style = "solid";
+          var bgRaw = localStorage.getItem("safari-homepage-bg-config-v2");
+          if (bgRaw) {
+            var parsed = JSON.parse(bgRaw);
+            if (parsed && parsed.surfaceStyle) style = parsed.surfaceStyle;
+          }
+          var chromeColor = isDark
+            ? style === "solid"
+              ? "#12192a"
+              : "#0e172a"
+            : style === "solid"
+              ? "#f5f7fb"
+              : "#edf2fb";
+          root.style.backgroundColor = chromeColor;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", chromeColor);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

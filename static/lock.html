@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#faf9f5">
+<title>Locked · Home</title>
+<style>
+  :root {
+    --primary: #cc785c;
+    --primary-active: #a9583e;
+    --ink: #141413;
+    --body: #3d3d3a;
+    --muted: #6c6a64;
+    --muted-soft: #8e8b82;
+    --hairline: #e6dfd8;
+    --canvas: #faf9f5;
+    --surface-card: #efe9de;
+    --error: #c64545;
+    --on-primary: #ffffff;
+    --serif: ui-serif, "New York", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ink: #faf9f5;
+      --body: #d6d3cb;
+      --muted: #a09d96;
+      --muted-soft: #78756e;
+      --hairline: #2e2c28;
+      --canvas: #181715;
+      --surface-card: #252320;
+    }
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .card {
+    width: 100%;
+    max-width: 400px;
+    background: var(--canvas);
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    padding: 32px 26px 26px;
+    box-shadow: 0 12px 40px rgba(20,20,19,0.08);
+  }
+  .mark {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    color: var(--primary);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+  }
+  .mark svg { width: 14px; height: 14px; }
+  h1 {
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: 30px;
+    letter-spacing: -0.6px;
+    line-height: 1.15;
+    margin-bottom: 8px;
+  }
+  .sub {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--muted);
+    margin-bottom: 22px;
+  }
+  .tabs {
+    display: flex;
+    gap: 6px;
+    background: var(--surface-card);
+    padding: 4px;
+    border-radius: 10px;
+    margin-bottom: 20px;
+  }
+  .tabs button {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--sans);
+    font-size: 13px;
+    font-weight: 500;
+    padding: 8px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .tabs button.active {
+    background: var(--canvas);
+    color: var(--ink);
+    box-shadow: 0 1px 3px rgba(20,20,19,0.08);
+  }
+  .field { margin-bottom: 15px; }
+  .field label {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 1.1px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 7px;
+  }
+  .field input {
+    width: 100%;
+    height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .field input.code-input {
+    font-family: var(--mono);
+    font-size: 18px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    text-align: center;
+  }
+  .field input:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(204,120,92,0.16);
+  }
+  .btn {
+    width: 100%;
+    height: 44px;
+    border: none;
+    border-radius: 8px;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-family: var(--sans);
+    font-size: 14.5px;
+    font-weight: 500;
+    cursor: pointer;
+    margin-top: 6px;
+    transition: background .15s ease, opacity .15s ease;
+  }
+  .btn:active { background: var(--primary-active); }
+  .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+  .msg {
+    margin-top: 14px;
+    font-size: 13px;
+    line-height: 1.45;
+    min-height: 20px;
+    color: var(--error);
+    text-align: center;
+  }
+  .msg.ok { color: var(--primary); }
+  .panel { display: none; }
+  .panel.active { display: block; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="mark">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12 0l2.4 8.5L22 4.8l-5.1 6.6L24 12l-7.1.6L22 19.2l-7.6-3.7L12 24l-2.4-8.5L2 19.2l5.1-6.6L0 12l7.1-.6L2 4.8l7.6 3.7z"/>
+      </svg>
+      <span>Private Homepage</span>
+    </div>
+    <h1>Browser Authorization</h1>
+    <p class="sub">仅限已注册的个人浏览器访问。请输入一次性配对码，或使用主恢复密钥激活当前浏览器。</p>
+
+    <div class="tabs" role="tablist">
+      <button type="button" id="tabPair" class="active">配对码授权</button>
+      <button type="button" id="tabAdmin">主密钥激活</button>
+    </div>
+
+    <form id="pairForm" class="panel active" autocomplete="off">
+      <div class="field">
+        <label for="pairCode">一次性配对码</label>
+        <input id="pairCode" class="code-input" type="text" placeholder="XXXX-XXXX" autocapitalize="characters" autocorrect="off" autocomplete="off" spellcheck="false" required>
+      </div>
+      <div class="field">
+        <label for="pairDeviceName">浏览器备注名</label>
+        <input id="pairDeviceName" type="text" maxlength="40" placeholder="例如：iPhone Safari">
+      </div>
+      <button type="submit" class="btn" id="pairBtn">授权此浏览器</button>
+    </form>
+
+    <form id="adminForm" class="panel" autocomplete="off">
+      <div class="field">
+        <label for="adminSecret">主恢复密钥 (Admin Secret)</label>
+        <input id="adminSecret" type="password" placeholder="输入主恢复密钥" required>
+      </div>
+      <div class="field">
+        <label for="adminDeviceName">浏览器备注名</label>
+        <input id="adminDeviceName" type="text" maxlength="40" placeholder="例如：MacBook Safari">
+      </div>
+      <button type="submit" class="btn" id="adminBtn">激活并注册此浏览器</button>
+    </form>
+
+    <div class="msg" id="msg" role="status"></div>
+  </main>
+
+<script>
+(function () {
+  "use strict";
+
+  function guessDevice() {
+    const ua = navigator.userAgent || "";
+    const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isEdge = /Edg\//i.test(ua);
+    const isMac = /Macintosh|Mac OS X/i.test(ua);
+    const isWin = /Windows/i.test(ua);
+    const isSafari = /Safari/i.test(ua) && !/Chrome|CriOS|Edg/i.test(ua);
+    if (isIOS) return { name: /iPad/i.test(ua) ? "iPad Safari" : "iPhone Safari", type: "safari-ios" };
+    if (isEdge && isWin) return { name: "Windows Edge", type: "web" };
+    if (isMac && isSafari) return { name: "MacBook Safari", type: "safari-mac" };
+    if (isEdge) return { name: "Edge Browser", type: "web" };
+    return { name: "My Browser", type: "web" };
+  }
+
+  const guessed = guessDevice();
+  const tabPair = document.getElementById("tabPair");
+  const tabAdmin = document.getElementById("tabAdmin");
+  const pairForm = document.getElementById("pairForm");
+  const adminForm = document.getElementById("adminForm");
+  const pairCodeEl = document.getElementById("pairCode");
+  const pairNameEl = document.getElementById("pairDeviceName");
+  const adminSecretEl = document.getElementById("adminSecret");
+  const adminNameEl = document.getElementById("adminDeviceName");
+  const msgEl = document.getElementById("msg");
+
+  pairNameEl.value = guessed.name;
+  adminNameEl.value = guessed.name;
+
+  function setMsg(text, ok) {
+    msgEl.textContent = text || "";
+    msgEl.classList.toggle("ok", !!ok);
+  }
+
+  function switchTab(mode) {
+    const isPair = mode === "pair";
+    tabPair.classList.toggle("active", isPair);
+    tabAdmin.classList.toggle("active", !isPair);
+    pairForm.classList.toggle("active", isPair);
+    adminForm.classList.toggle("active", !isPair);
+    setMsg("");
+  }
+
+  tabPair.addEventListener("click", () => switchTab("pair"));
+  tabAdmin.addEventListener("click", () => switchTab("admin"));
+
+  // Pre-fill code if opened via QR code / pair link (?code=XXXX-XXXX)
+  const params = new URLSearchParams(window.location.search);
+  const urlCode = params.get("code");
+  if (urlCode) {
+    pairCodeEl.value = urlCode.toUpperCase();
+    setMsg("已识别配对码，点击下方按钮完成授权。", true);
+  }
+
+  function extractPairCode(raw) {
+    const s = String(raw || "").trim();
+    // Allow pasting full pairing link like https://home.example.com/pair?code=XXXX-XXXX
+    const m = s.match(/[?&]code=([A-Za-z0-9-]+)/i);
+    const target = m ? m[1] : s;
+    const clean = target.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+    return clean.length > 4 ? clean.slice(0, 4) + "-" + clean.slice(4) : clean;
+  }
+
+  // Format only on paste or blur (never rewrite value mid-typing on iOS IME/keyboard!)
+  pairCodeEl.addEventListener("paste", (e) => {
+    const pasted = (e.clipboardData || window.clipboardData)?.getData("text");
+    if (!pasted) return;
+    e.preventDefault();
+    pairCodeEl.value = extractPairCode(pasted);
+  });
+  pairCodeEl.addEventListener("blur", () => {
+    if (pairCodeEl.value.trim()) {
+      pairCodeEl.value = extractPairCode(pairCodeEl.value);
+    }
+  });
+
+  pairForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("pairBtn");
+    btn.disabled = true;
+    setMsg("正在核验配对码…", true);
+    try {
+      const res = await fetch("/api/auth/pair", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: extractPairCode(pairCodeEl.value),
+          deviceName: pairNameEl.value.trim() || guessed.name,
+          clientType: guessed.type,
+          mode: "cookie"
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsg(data.error || "配对失败，请检查配对码是否过期。");
+        btn.disabled = false;
+        return;
+      }
+      setMsg("授权成功，正在进入主页…", true);
+      window.location.replace("/");
+    } catch {
+      setMsg("网络异常，请重试。");
+      btn.disabled = false;
+    }
+  });
+
+  adminForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("adminBtn");
+    btn.disabled = true;
+    setMsg("正在验证主密钥…", true);
+    try {
+      const res = await fetch("/api/auth/bootstrap", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          adminSecret: adminSecretEl.value,
+          deviceName: adminNameEl.value.trim() || guessed.name,
+          clientType: guessed.type,
+          mode: "cookie"
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsg(data.error || "主密钥无效。");
+        btn.disabled = false;
+        return;
+      }
+      setMsg("激活成功，正在进入主页…", true);
+      window.location.replace("/");
+    } catch {
+      setMsg("网络异常，请重试。");
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>
