@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
+  AlertTriangle,
   Check,
   Cloud,
   CloudOff,
@@ -25,6 +26,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { makeQrSvg } from "@/lib/qr";
@@ -53,6 +55,12 @@ interface DevicesDialogProps {
   onForceSync: () => void;
   onPaired?: () => void;
 }
+
+const CONFIRM_TTL_MS = 3000;
+
+type PendingConfirm =
+  | { kind: "logout"; expiresAt: number }
+  | { kind: "revoke"; device: AuthorizedDevice; expiresAt: number };
 
 const CLIENT_TYPE_LABELS: Record<AuthorizedDevice["clientType"], string> = {
   "safari-mac": "Mac Safari",
@@ -114,6 +122,34 @@ export function DevicesDialog({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
 
+  // 3-second anti-misclick confirmation + shadcn Progress countdown state
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(
+    null
+  );
+  const [confirmProgress, setConfirmProgress] = useState(100);
+  const [confirmSecondsLeft, setConfirmSecondsLeft] = useState("3.0");
+
+  useEffect(() => {
+    if (!pendingConfirm) {
+      setConfirmProgress(100);
+      return;
+    }
+    let rafId = 0;
+    const tick = () => {
+      const remaining = pendingConfirm.expiresAt - performance.now();
+      if (remaining <= 0) {
+        setPendingConfirm(null);
+        setConfirmProgress(0);
+        return;
+      }
+      setConfirmProgress((remaining / CONFIRM_TTL_MS) * 100);
+      setConfirmSecondsLeft((remaining / 1000).toFixed(1));
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [pendingConfirm]);
+
   const loadDeviceList = useCallback(async () => {
     if (!isCloudOrigin()) return;
     setLoading(true);
@@ -136,6 +172,7 @@ export function DevicesDialog({
       setPairResult(null);
       setCopiedKey(null);
       setRenamingId(null);
+      setPendingConfirm(null);
       setError(null);
       if (connected) {
         loadDeviceList();
@@ -211,8 +248,9 @@ export function DevicesDialog({
     }
   };
 
-  const handleRevoke = async (dev: AuthorizedDevice) => {
+  const executeRevoke = async (dev: AuthorizedDevice) => {
     if (dev.isCurrent) return;
+    setPendingConfirm(null);
     try {
       await revokeDevice(dev.id, false);
       setDevices((prev) => prev.filter((d) => d.id !== dev.id));
@@ -221,8 +259,22 @@ export function DevicesDialog({
     }
   };
 
-  const handleLogoutCurrent = async () => {
+  const handleRevokeClick = (dev: AuthorizedDevice) => {
+    if (dev.isCurrent) return;
+    if (pendingConfirm?.kind === "revoke" && pendingConfirm.device.id === dev.id) {
+      void executeRevoke(dev);
+      return;
+    }
+    setPendingConfirm({
+      kind: "revoke",
+      device: dev,
+      expiresAt: performance.now() + CONFIRM_TTL_MS,
+    });
+  };
+
+  const executeLogoutCurrent = async () => {
     if (!cloudEnabled) return;
+    setPendingConfirm(null);
     await logoutCurrentDevice(false);
     if (isExt) {
       setExtConnected(false);
@@ -231,6 +283,27 @@ export function DevicesDialog({
       return;
     }
     window.location.reload();
+  };
+
+  const handleLogoutClick = () => {
+    if (!cloudEnabled) return;
+    if (pendingConfirm?.kind === "logout") {
+      void executeLogoutCurrent();
+      return;
+    }
+    setPendingConfirm({
+      kind: "logout",
+      expiresAt: performance.now() + CONFIRM_TTL_MS,
+    });
+  };
+
+  const handleConfirmPending = () => {
+    if (!pendingConfirm) return;
+    if (pendingConfirm.kind === "logout") {
+      void executeLogoutCurrent();
+    } else {
+      void executeRevoke(pendingConfirm.device);
+    }
   };
 
   const qrSvg = pairResult ? makeQrSvg(pairResult.pairUrl) : "";
@@ -504,9 +577,19 @@ export function DevicesDialog({
                     {!dev.isCurrent && (
                       <button
                         type="button"
-                        title="吊销该浏览器访问权限"
-                        onClick={() => handleRevoke(dev)}
-                        className="inline-flex size-7 items-center justify-center rounded-full text-red-500/80 hover:bg-red-500/12 hover:text-red-600 cursor-pointer"
+                        title={
+                          pendingConfirm?.kind === "revoke" &&
+                          pendingConfirm.device.id === dev.id
+                            ? "再次点击确认吊销"
+                            : "吊销该浏览器访问权限"
+                        }
+                        onClick={() => handleRevokeClick(dev)}
+                        className={`inline-flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                          pendingConfirm?.kind === "revoke" &&
+                          pendingConfirm.device.id === dev.id
+                            ? "bg-red-500 text-white shadow-xs animate-pulse"
+                            : "text-red-500/80 hover:bg-red-500/12 hover:text-red-600"
+                        }`}
                       >
                         <Trash2 className="size-3.5" />
                       </button>
@@ -628,14 +711,71 @@ export function DevicesDialog({
           <div className="flex justify-end pt-1">
             <Button
               type="button"
-              variant="ghost"
+              variant={pendingConfirm?.kind === "logout" ? "destructive" : "ghost"}
               size="sm"
-              onClick={handleLogoutCurrent}
-              className="rounded-full text-xs text-zinc-500 hover:text-red-600 gap-1.5"
+              onClick={handleLogoutClick}
+              className={`rounded-full text-xs gap-1.5 transition-all ${
+                pendingConfirm?.kind === "logout"
+                  ? "px-3.5 shadow-xs"
+                  : "text-zinc-500 hover:text-red-600"
+              }`}
             >
               <LogOut className="size-3.5" />
-              <span>{isExt ? "断开当前扩展同步" : "锁定当前浏览器"}</span>
+              <span>
+                {pendingConfirm?.kind === "logout"
+                  ? isExt
+                    ? `再次点击确认断开 (${confirmSecondsLeft}s)`
+                    : `再次点击确认锁定 (${confirmSecondsLeft}s)`
+                  : isExt
+                    ? "断开当前扩展同步"
+                    : "锁定当前浏览器"}
+              </span>
             </Button>
+          </div>
+        )}
+
+        {/* Sticky 3-Second Anti-Misclick Countdown Bar with shadcn Progress */}
+        {pendingConfirm && (
+          <div className="sticky bottom-0 z-10 -mx-1 rounded-2xl bg-red-500/12 dark:bg-red-950/75 backdrop-blur-xl px-3.5 py-2.5 space-y-2 ring-1 ring-inset ring-red-500/30 shadow-lg animate-in fade-in-0 slide-in-from-bottom-2 duration-150">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="size-4 shrink-0 text-red-600 dark:text-red-400" />
+                <span className="truncate text-xs font-medium text-red-700 dark:text-red-200">
+                  {pendingConfirm.kind === "logout"
+                    ? isExt
+                      ? "确认断开当前扩展同步？"
+                      : "确认锁定并退出当前浏览器？"
+                    : `确认吊销「${pendingConfirm.device.name}」？`}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="font-mono text-[11px] tabular-nums text-red-600/80 dark:text-red-300/80">
+                  {confirmSecondsLeft}s
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setPendingConfirm(null)}
+                  className="h-6 rounded-full px-2 text-[11px] text-zinc-700 dark:text-zinc-200 hover:bg-black/8 dark:hover:bg-white/12"
+                >
+                  取消
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={handleConfirmPending}
+                  className="h-6 rounded-full px-2.5 text-[11px]"
+                >
+                  确认
+                </Button>
+              </div>
+            </div>
+            <Progress
+              value={confirmProgress}
+              className="h-1.5 bg-red-500/20 [&_[data-slot=progress-indicator]]:bg-red-500 [&_[data-slot=progress-indicator]]:transition-none"
+            />
           </div>
         )}
         </>
