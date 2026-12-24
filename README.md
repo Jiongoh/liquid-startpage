@@ -1,15 +1,15 @@
-# Safari Homepage
+# Liquid Startpage
 
-一个面向 macOS Safari、iOS Safari 及桌面浏览器的私密、高质感个人起始页。前端采用 React 19 + Vite 8 + Tailwind CSS v4 + shadcn/ui + Apple Liquid Glass 动效语言，后端基于 **Cloudflare Workers + Workers Static Assets + D1**，实现零第三方追踪的 Local-First 跨端同步与严格设备级鉴权。
+一个面向桌面与移动端浏览器的私密、高质感个人起始页。前端采用 React 19 + Vite 8 + Tailwind CSS v4 + shadcn/ui + Apple Liquid Glass 动效语言，支持纯本地开箱即用，也可自建 **Cloudflare Workers + Workers Static Assets + D1** 后端，实现零第三方追踪的 Local-First 跨端同步与严格设备级鉴权。
 
 ## 效果预览
 
 | 浅色模式 | 深色极光模式 |
 | :---: | :---: |
-| ![Light Mode](./extension/store/screenshot-1-light-1280x800.png) | ![Dark Aurora Mode](./extension/store/screenshot-2-dark-aurora-1280x800.png) |
+| ![Light Mode](./assets/screenshots/light-mode.png) | ![Dark Aurora Mode](./assets/screenshots/dark-aurora.png) |
 
 <p align="center">
-  <img src="./extension/store/screenshot-3-settings-1280x800.png" alt="Liquid Glass Settings Panel" width="760" />
+  <img src="./assets/screenshots/settings-panel.png" alt="Liquid Glass Settings Panel" width="760" />
 </p>
 
 ## 核心特性
@@ -123,7 +123,7 @@ openssl rand -hex 32
 
 1. 直接从 [GitHub Releases](https://github.com/Jiongoh/liquid-startpage/releases) 下载最新的 `liquid-startpage-edge-v*.zip` 并解压（或本地运行 `npm run build:edge` 生成 `dist-edge/`）。
 2. 在 Edge 打开 `edge://extensions`（Chrome 为 `chrome://extensions`），开启 **开发人员模式** → 点击 **加载解压缩的扩展**，选中解压后的文件夹。
-3. 新建标签页 → 点击右下角液态玻璃圆形按钮展开工具栏 → 点击云朵图标 → 填入你的线上域名与在 Safari 中生成的 **5 分钟一次性配对码**，即可完成授权并自动拉取云端书签与外观配置。
+3. 新建标签页 → 点击右下角液态玻璃圆形按钮展开工具栏 → 点击云朵图标 → 填入你的线上域名与在已授权浏览器中生成的 **5 分钟一次性配对码**，即可完成授权并自动拉取云端书签与外观配置。
 
 ---
 
@@ -161,6 +161,9 @@ iOS Safari 原生不支持直接修改新标签页网址，可通过免费开源
 │       ├── brands.ts                  # Simple Icons + Iconify 双引擎图标解析
 │       ├── qr.ts                      # 零依赖本地 SVG 二维码生成器
 │       └── sync.ts                    # Local-First D1 同步客户端与版本迁移
+├── extension/
+│   ├── manifest.json             # Edge / Chrome Manifest V3 新标签页扩展清单
+│   └── icons/                    # 扩展图标（16 / 48 / 128）
 ├── worker/
 │   └── src/index.js              # Cloudflare Worker（鉴权门禁、D1 API、图标代理）
 ├── migrations/
