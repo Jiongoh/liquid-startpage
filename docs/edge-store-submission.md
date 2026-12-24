@@ -70,13 +70,12 @@ Liquid Startpage 为你的 Edge 新标签页带来纯净、高质感的 Apple �
 
 ---
 
-## 4. 图形素材（Store Assets）
-- **Store Logo (`300×300` PNG)**：已生成在仓库的 `extension/store/logo-300x300.png`（可直接上传）。
-- **Screenshots（至少 1 张，推荐 `1280×800` PNG）**：
-  在 Windows Edge 打开新标签页后，按以下 5 秒操作即可导出精确 `1280×800` 高清截图（建议浅色、深色各截 1 张）：
-  1. 按 `F12` 打开开发者工具 → 按 `Ctrl + Shift + M` 开启设备仿真；
-  2. 顶部尺寸选 `Responsive`，手动输入宽高 **`1280` × `800`**，DPR 保持 `1`（或 `2`）；
-  3. 按 `Ctrl + Shift + P` 输入 `Capture screenshot` 回车，Edge 会自动下载一张无边框的精确 `1280×800` PNG 截图。
+## 4. 图形素材（Store Assets — 全部已备好）
+- **Store Logo (`300×300` PNG)**：`extension/store/logo-300x300.png`
+- **Screenshots（精确 `1280×800` PNG，共 3 张，直接上传）**：
+  1. 浅色纯净主屏：`extension/store/screenshot-1-light-1280x800.png`
+  2. 深色极光主屏：`extension/store/screenshot-2-dark-aurora-1280x800.png`
+  3. 深色极光 + 液态玻璃外观设置面板：`extension/store/screenshot-3-settings-1280x800.png`
 
 ---
 

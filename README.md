@@ -2,6 +2,16 @@
 
 一个面向 macOS Safari、iOS Safari 及桌面浏览器的私密、高质感个人起始页。前端采用 React 19 + Vite 8 + Tailwind CSS v4 + shadcn/ui + Apple Liquid Glass 动效语言，后端基于 **Cloudflare Workers + Workers Static Assets + D1**，实现零第三方追踪的 Local-First 跨端同步与严格设备级鉴权。
 
+## 效果预览
+
+| 浅色模式 | 深色极光模式 |
+| :---: | :---: |
+| ![Light Mode](./extension/store/screenshot-1-light-1280x800.png) | ![Dark Aurora Mode](./extension/store/screenshot-2-dark-aurora-1280x800.png) |
+
+<p align="center">
+  <img src="./extension/store/screenshot-3-settings-1280x800.png" alt="Liquid Glass Settings Panel" width="760" />
+</p>
+
 ## 核心特性
 
 - **动态碎纸交互背景**：全屏 Retina `<canvas>` 碎纸粒子场，光标移动时产生平滑凹陷推开效果与点击涟漪，支持浅色 / 深色 / 随系统、纯净底色 / 极光氛围 / 自定义壁纸以及多种配色与物理参数微调。
