@@ -86,3 +86,21 @@ This extension overrides the New Tab page with a local-first personal startpage.
 2. The "Cloud Sync & Authorized Devices" dialog (accessible via the cloud icon inside the bottom-right expandable toolbar) is an optional feature for users who self-host the companion open-source Cloudflare Workers + D1 backend (documented in https://github.com/Jiongoh/liquid-startpage). No hardcoded server URL or developer-hosted backend exists in this package.
 3. No sensitive browser permissions are requested (only chrome_url_overrides.newtab), and all JavaScript is bundled locally within the extension package in compliance with Manifest V3 CSP.
 ```
+
+---
+
+## 6. 首次上架后开启 GitHub Actions 全自动发布（Publish API v1.1）
+
+仓库已内置 [`.github/workflows/publish-edge.yml`](../.github/workflows/publish-edge.yml)（直接调用微软官方 Publish API v1.1，零第三方 Action 依赖）。首次手动提交建好扩展后，只需配置 3 个 Secrets：
+
+1. 在 Partner Center 左侧进入 **Publish API** → 开启 **v1.1**，点击生成并复制 **`Client ID`** 与 **`API Key`**。
+2. 在扩展管理页面 URL 中复制 **`Product ID`**（格式如 `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`）。
+3. 打开 GitHub 仓库 **Settings → Secrets and variables → Actions → New repository secret**，添加以下 3 项：
+   - `EDGE_PRODUCT_ID`
+   - `EDGE_CLIENT_ID`
+   - `EDGE_API_KEY`
+4. 以后每次需要发新版本，只需：
+   - 推送新版本 tag（如 `git tag v2.0.2 && git push origin v2.0.2`），或
+   - 在 GitHub 仓库的 **Actions → Build & Publish Edge Extension → Run workflow** 手动点击运行。
+   GitHub Actions 会自动构建 `dist-edge`、打包 zip、同步发布 GitHub Release，并自动上传至微软 Edge 商店提交审核！
+
