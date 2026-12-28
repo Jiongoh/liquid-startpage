@@ -660,6 +660,134 @@ async function handleIconProxy(request, url, ctx) {
   return jsonResponse({ error: "Icon not found" }, 404, request, url);
 }
 
+/* ---------- Edge-Cached Search Autocomplete Proxy (Google / Baidu / GitHub) ---------- */
+
+function formatStarCount(n) {
+  const num = Number(n || 0);
+  if (num >= 1000) return `${(num / 1000).toFixed(num >= 10000 ? 0 : 1)}k`;
+  return String(num);
+}
+
+async function handleSuggestProxy(request, url, ctx) {
+  const engine = (url.searchParams.get("engine") || "google").trim().toLowerCase();
+  const q = (url.searchParams.get("q") || "").trim().slice(0, 120);
+  const lang = (url.searchParams.get("hl") || "zh-CN").trim().slice(0, 16) || "zh-CN";
+
+  if (engine !== "google" && engine !== "baidu" && engine !== "github") {
+    return jsonResponse({ error: "Unsupported engine" }, 400, request, url);
+  }
+  if (!q) {
+    return jsonResponse({ engine, query: "", items: [] }, 200, request, url);
+  }
+
+  const cache = caches.default;
+  const cacheKey = new Request(
+    `${url.origin}/__suggest_cache/${engine}/${encodeURIComponent(lang)}/${encodeURIComponent(q.toLowerCase())}`,
+    { method: "GET" }
+  );
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    const resp = new Response(cached.body, cached);
+    applySecurityAndCorsHeaders(resp.headers, request, url);
+    return resp;
+  }
+
+  let items = [];
+  try {
+    if (engine === "google") {
+      const upstream = await fetch(
+        `https://suggestqueries.google.com/complete/search?client=firefox&hl=${encodeURIComponent(lang)}&q=${encodeURIComponent(q)}`,
+        {
+          headers: { "User-Agent": "Mozilla/5.0" },
+          signal: AbortSignal.timeout(3000)
+        }
+      );
+      if (upstream.ok) {
+        const data = await upstream.json();
+        const raw = Array.isArray(data?.[1]) ? data[1] : [];
+        items = raw
+          .filter((s) => typeof s === "string" && s.trim().length > 0)
+          .slice(0, 6)
+          .map((text) => ({
+            kind: "suggest",
+            text: text.trim(),
+            url: `https://www.google.com/search?q=${encodeURIComponent(text.trim())}`
+          }));
+      } else {
+        await upstream.body?.cancel();
+      }
+    } else if (engine === "baidu") {
+      const upstream = await fetch(
+        `https://www.baidu.com/sugrec?prod=pc&wd=${encodeURIComponent(q)}`,
+        {
+          headers: { "User-Agent": "Mozilla/5.0" },
+          signal: AbortSignal.timeout(3000)
+        }
+      );
+      if (upstream.ok) {
+        const data = await upstream.json();
+        const raw = Array.isArray(data?.g) ? data.g : [];
+        items = raw
+          .map((entry) => (typeof entry?.q === "string" ? entry.q.trim() : ""))
+          .filter(Boolean)
+          .slice(0, 6)
+          .map((text) => ({
+            kind: "suggest",
+            text,
+            url: `https://www.baidu.com/s?wd=${encodeURIComponent(text)}`
+          }));
+      } else {
+        await upstream.body?.cancel();
+      }
+    } else if (engine === "github") {
+      const upstream = await fetch(
+        `https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5&sort=stars`,
+        {
+          headers: {
+            "User-Agent": "LiquidStartpage/2.0",
+            Accept: "application/vnd.github+json"
+          },
+          signal: AbortSignal.timeout(3500)
+        }
+      );
+      if (upstream.ok) {
+        const data = await upstream.json();
+        const raw = Array.isArray(data?.items) ? data.items : [];
+        items = raw
+          .filter((r) => r && typeof r.full_name === "string" && typeof r.html_url === "string")
+          .slice(0, 5)
+          .map((r) => ({
+            kind: "repo",
+            text: r.full_name,
+            url: r.html_url,
+            subtitle: typeof r.description === "string" ? r.description.slice(0, 120) : "",
+            meta: `★ ${formatStarCount(r.stargazers_count)}`
+          }));
+      } else {
+        await upstream.body?.cancel();
+      }
+    }
+  } catch {
+    // Graceful empty fallback on upstream timeout/error
+  }
+
+  const body = JSON.stringify({ engine, query: q, items });
+  const cacheHeaders = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": items.length > 0 ? "public, max-age=300" : "no-store"
+  });
+  if (items.length > 0) {
+    ctx.waitUntil(cache.put(cacheKey, new Response(body, { status: 200, headers: cacheHeaders })));
+  }
+
+  const outHeaders = new Headers({
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "private, max-age=60"
+  });
+  applySecurityAndCorsHeaders(outHeaders, request, url);
+  return new Response(body, { status: 200, headers: outHeaders });
+}
+
 /* ---------- Static Asset Gate ---------- */
 
 async function serveAsset(env, request, url, assetPath, statusOverride = null, extraHeaders = {}) {
@@ -759,6 +887,9 @@ export default {
         }
         if (path === "/api/icon" && method === "GET") {
           return await handleIconProxy(request, url, ctx);
+        }
+        if (path === "/api/suggest" && method === "GET") {
+          return await handleSuggestProxy(request, url, ctx);
         }
 
         return jsonResponse({ error: "Not found" }, 404, request, url);

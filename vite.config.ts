@@ -37,9 +37,109 @@ function edgeExtensionPlugin(): Plugin {
   };
 }
 
+function localSuggestDevPlugin(): Plugin {
+  const formatStars = (n: unknown) => {
+    const num = Number(n || 0);
+    return num >= 1000 ? `${(num / 1000).toFixed(num >= 10000 ? 0 : 1)}k` : String(num);
+  };
+
+  return {
+    name: "local-suggest-dev-proxy",
+    configureServer(server) {
+      server.middlewares.use("/api/suggest", async (req, res) => {
+        const parsed = new URL(req.url || "/", "http://localhost");
+        const engine = (parsed.searchParams.get("engine") || "google").toLowerCase();
+        const q = (parsed.searchParams.get("q") || "").trim().slice(0, 120);
+        const lang = (parsed.searchParams.get("hl") || "zh-CN").trim() || "zh-CN";
+
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        if (!q || (engine !== "google" && engine !== "baidu" && engine !== "github")) {
+          res.end(JSON.stringify({ engine, query: q, items: [] }));
+          return;
+        }
+
+        let items: Array<Record<string, string>> = [];
+        try {
+          if (engine === "google") {
+            const upstream = await fetch(
+              `https://suggestqueries.google.com/complete/search?client=firefox&hl=${encodeURIComponent(lang)}&q=${encodeURIComponent(q)}`,
+              { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(3000) }
+            );
+            if (upstream.ok) {
+              const data = (await upstream.json()) as unknown[];
+              const raw = Array.isArray(data?.[1]) ? (data[1] as unknown[]) : [];
+              items = raw
+                .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+                .slice(0, 6)
+                .map((text) => ({
+                  kind: "suggest",
+                  text: text.trim(),
+                  url: `https://www.google.com/search?q=${encodeURIComponent(text.trim())}`,
+                }));
+            }
+          } else if (engine === "baidu") {
+            const upstream = await fetch(
+              `https://www.baidu.com/sugrec?prod=pc&wd=${encodeURIComponent(q)}`,
+              { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(3000) }
+            );
+            if (upstream.ok) {
+              const data = (await upstream.json()) as { g?: Array<{ q?: string }> };
+              const raw = Array.isArray(data?.g) ? data.g : [];
+              items = raw
+                .map((e) => (typeof e?.q === "string" ? e.q.trim() : ""))
+                .filter(Boolean)
+                .slice(0, 6)
+                .map((text) => ({
+                  kind: "suggest",
+                  text,
+                  url: `https://www.baidu.com/s?wd=${encodeURIComponent(text)}`,
+                }));
+            }
+          } else if (engine === "github") {
+            const upstream = await fetch(
+              `https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&per_page=5&sort=stars`,
+              {
+                headers: {
+                  "User-Agent": "LiquidStartpage/2.0",
+                  Accept: "application/vnd.github+json",
+                },
+                signal: AbortSignal.timeout(3500),
+              }
+            );
+            if (upstream.ok) {
+              const data = (await upstream.json()) as {
+                items?: Array<{
+                  full_name?: string;
+                  html_url?: string;
+                  description?: string;
+                  stargazers_count?: number;
+                }>;
+              };
+              items = (data?.items ?? [])
+                .filter((r) => r.full_name && r.html_url)
+                .slice(0, 5)
+                .map((r) => ({
+                  kind: "repo",
+                  text: r.full_name!,
+                  url: r.html_url!,
+                  subtitle: typeof r.description === "string" ? r.description.slice(0, 120) : "",
+                  meta: `★ ${formatStars(r.stargazers_count)}`,
+                }));
+            }
+          }
+        } catch {
+          // graceful empty fallback
+        }
+
+        res.end(JSON.stringify({ engine, query: q, items }));
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: isEdgeBuild ? "./" : "/",
-  plugins: [react(), tailwindcss(), edgeExtensionPlugin()],
+  plugins: [react(), tailwindcss(), edgeExtensionPlugin(), localSuggestDevPlugin()],
   publicDir: isEdgeBuild ? false : "static",
   resolve: {
     alias: {

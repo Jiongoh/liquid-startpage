@@ -380,6 +380,7 @@ export default function App() {
               glassRefraction={config.glassRefraction}
               engineId={engineId}
               onEngineChange={updateEngine}
+              bookmarks={bookmarks}
             />
 
             {/* Windows 10 Solid Brand Bento Tiles */}
